@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>护甲属性分配器 · Armor Stat Solver</title>
+<!-- 完全离线:不加载任何外部字体/脚本,全部用系统字体兜底 -->
+<style>
+  :root{
+    --bg:#0a0e16; --panel:#121826; --panel2:#192032; --line:#283248;
+    --ink:#e9eef8; --muted:#8995ad; --accent:#4fd6c8; --danger:#ff6b6b;
+    --c-health:#ff9a62; --c-grenade:#b98bff; --c-melee:#ff6f91;
+    --c-super:#6aa6ff; --c-weapons:#5fe3a3; --c-class:#f4cf63;
+    --disp:"Saira Condensed","Saira",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    --body:"Saira",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(79,214,200,.07), transparent 60%),
+      radial-gradient(900px 500px at -10% 10%, rgba(106,166,255,.06), transparent 55%),
+      var(--bg);
+    color:var(--ink); font-family:var(--body); line-height:1.5;
+    -webkit-font-smoothing:antialiased; padding:28px 18px 60px;}
+  .wrap{max-width:980px; margin:0 auto;}
+
+  /* header */
+  header{margin-bottom:22px;}
+  .eyebrow{font-family:var(--mono); font-size:11px; letter-spacing:.32em; color:var(--accent);
+    text-transform:uppercase; margin:0 0 6px;}
+  h1{font-family:var(--disp); font-weight:700; font-size:clamp(30px,5.5vw,46px);
+    letter-spacing:.01em; margin:0; line-height:1.02;}
+  h1 .en{color:var(--muted); font-weight:500; font-size:.46em; letter-spacing:.18em; display:block; margin-top:4px;}
+  .lede{color:var(--muted); max-width:62ch; margin:12px 0 0; font-size:14.5px;}
+  .lede b{color:var(--ink); font-weight:600;}
+
+  /* panels */
+  .panel{background:linear-gradient(180deg,var(--panel),#0f1422);
+    border:1px solid var(--line); border-radius:4px; position:relative;
+    clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));}
+  .panel-h{display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+    padding:14px 18px; border-bottom:1px solid var(--line);}
+  .panel-h h2{font-family:var(--disp); font-weight:600; font-size:18px; letter-spacing:.06em;
+    text-transform:uppercase; margin:0;}
+  .panel-h .hint{font-family:var(--mono); font-size:11.5px; color:var(--muted);}
+
+  /* controls */
+  .controls{padding:8px 18px 16px;}
+  .row{display:grid; grid-template-columns:128px 1fr 96px; gap:12px; align-items:center;
+    padding:9px 0; border-bottom:1px solid rgba(40,50,72,.5);}
+  .row:last-child{border-bottom:none;}
+  .stat{display:flex; align-items:center; gap:9px; font-family:var(--disp);
+    font-weight:600; font-size:16px; letter-spacing:.04em;}
+  .chip{width:11px; height:11px; border-radius:2px; flex:none; box-shadow:0 0 10px -2px currentColor;}
+  .stat .sub{font-family:var(--mono); font-size:9.5px; color:var(--muted); letter-spacing:.05em;}
+
+  .seg{display:flex; gap:4px; flex-wrap:wrap;}
+  .seg button{font-family:var(--mono); font-size:11px; letter-spacing:.02em;
+    background:var(--panel2); color:var(--muted); border:1px solid var(--line);
+    border-radius:3px; padding:6px 9px; cursor:pointer; transition:.12s; white-space:nowrap;}
+  .seg button:hover{color:var(--ink); border-color:#3a4763;}
+  .seg button[aria-pressed="true"]{color:#08111a; font-weight:700; border-color:transparent;}
+  .seg button.m-fixed[aria-pressed="true"]{background:var(--accent);}
+  .seg button.m-min[aria-pressed="true"]{background:#7fb3ff;}
+  .seg button.m-max[aria-pressed="true"]{background:var(--c-class);}
+  .seg button.m-lo[aria-pressed="true"]{background:#7d89a3; color:#0a0e16;}
+  .seg button.m-free[aria-pressed="true"]{background:#4a5670; color:#e9eef8;}
+
+  .val input{width:100%; font-family:var(--mono); font-size:15px; text-align:center;
+    background:#0c111c; color:var(--ink); border:1px solid var(--line); border-radius:3px;
+    padding:7px 6px; transition:.12s;}
+  .val input:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(79,214,200,.15);}
+  .val input:disabled{opacity:.28; cursor:not-allowed;}
+  .val .tag{display:block; text-align:center; font-family:var(--mono); font-size:10px;
+    color:var(--muted); margin-top:3px; letter-spacing:.04em; min-height:12px;}
+
+  /* actions */
+  .actions{display:flex; gap:10px; flex-wrap:wrap; margin:18px 0 8px;}
+  .btn{font-family:var(--disp); font-weight:600; letter-spacing:.06em; text-transform:uppercase;
+    font-size:14px; border-radius:3px; padding:11px 20px; cursor:pointer; border:1px solid transparent; transition:.14s;}
+  .btn-primary{background:var(--accent); color:#06120f; box-shadow:0 0 24px -8px var(--accent);}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-primary:disabled{opacity:.5; cursor:wait; box-shadow:none;}
+  .btn-ghost{background:transparent; color:var(--muted); border-color:var(--line);}
+  .btn-ghost:hover{color:var(--ink); border-color:#3a4763;}
+
+  /* results */
+  #results{margin-top:22px;}
+  .status{font-family:var(--mono); font-size:13px; padding:11px 16px; border-radius:3px;
+    margin-bottom:16px; border:1px solid var(--line);}
+  .status.ok{color:#bff3e6; background:rgba(79,214,200,.08); border-color:rgba(79,214,200,.4);}
+  .status.warn{color:#ffd6b0; background:rgba(255,154,98,.08); border-color:rgba(255,154,98,.4);}
+  .status b{color:var(--ink);}
+
+  table{width:100%; border-collapse:collapse; font-family:var(--mono); font-size:14px;}
+  th,td{padding:10px 6px; text-align:center; border-bottom:1px solid var(--line);}
+  thead th{font-family:var(--disp); font-size:14px; letter-spacing:.04em; text-transform:uppercase;
+    border-bottom:2px solid var(--line);}
+  thead th.piece-col{text-align:left; color:var(--muted); padding-left:14px;}
+  tbody td:first-child{text-align:left; padding-left:14px; font-family:var(--disp); font-weight:600;
+    letter-spacing:.04em; color:var(--muted);}
+  tbody tr:hover{background:rgba(255,255,255,.015);}
+  tfoot td{font-weight:700; border-top:2px solid var(--line); border-bottom:none; padding-top:12px;}
+  tfoot td:first-child{font-family:var(--disp); color:var(--ink); text-transform:uppercase; letter-spacing:.05em;}
+  .col-max{position:relative;}
+  .col-max::after{content:""; position:absolute; inset:0; border-left:2px solid var(--c-class);
+    border-right:2px solid var(--c-class); pointer-events:none; opacity:.5;}
+  td.zero{color:#4a5670;}
+  td.unmet{color:var(--danger); font-weight:700;}
+  td.target-hit{color:var(--accent);}
+
+  /* stat bars */
+  .bars{padding:16px 18px 20px;}
+  .bar-row{display:grid; grid-template-columns:96px 1fr 118px; gap:12px; align-items:center; padding:6px 0;}
+  .bar-row .nm{font-family:var(--disp); font-weight:600; font-size:14px; letter-spacing:.04em;}
+  .track{position:relative; height:14px; background:#0c111c; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  .fill{position:absolute; left:0; top:0; bottom:0; border-radius:8px 0 0 8px; transition:width .5s cubic-bezier(.2,.8,.2,1);}
+  .marker{position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink); opacity:.85;}
+  .marker::after{content:"目标"; position:absolute; top:-15px; left:50%; transform:translateX(-50%);
+    font-family:var(--mono); font-size:8.5px; color:var(--muted); white-space:nowrap;}
+  .bar-row .num{font-family:var(--mono); font-size:13px; color:var(--muted); text-align:right;}
+  .bar-row .num b{color:var(--ink); font-size:15px;}
+
+  /* recipe cards */
+  .recipes{display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; margin-top:18px;}
+  .card{background:var(--panel2); border:1px solid var(--line); border-radius:4px; padding:13px 15px;
+    clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));}
+  .card h3{font-family:var(--disp); font-size:15px; letter-spacing:.05em; text-transform:uppercase;
+    margin:0 0 9px; color:var(--accent);}
+  .card .line{font-size:12.5px; color:var(--muted); margin:5px 0; line-height:1.55;}
+  .card .line .k{color:var(--ink); font-family:var(--mono); font-size:11px;}
+  .card .pill{font-family:var(--mono); font-size:11px; padding:1px 7px; border-radius:10px;
+    background:#0c111c; border:1px solid var(--line); color:var(--ink); margin:0 2px; white-space:nowrap;}
+
+  .foot{margin-top:30px; padding-top:16px; border-top:1px solid var(--line);
+    font-family:var(--mono); font-size:11.5px; color:var(--muted); line-height:1.7;}
+  .empty{color:var(--muted); font-family:var(--mono); font-size:13px; padding:30px 6px; text-align:center;}
+  /* ---- 手机端 ---- */
+  @media(max-width:680px){
+    body{padding:18px 12px 50px;}
+    h1 .en{font-size:.42em; letter-spacing:.12em;}
+    .lede{font-size:14px;}
+    .panel-h{flex-wrap:wrap; gap:4px; padding:13px 14px;}
+    .panel-h .hint{font-size:10.5px;}
+    .controls{padding:6px 14px 14px;}
+    .row{grid-template-columns:1fr; gap:9px; padding:13px 0;}
+    .stat{font-size:17px;}
+    .seg{gap:6px;}
+    .seg button{flex:1 1 auto; min-width:56px; min-height:40px; padding:8px 6px; font-size:12px;}
+    .val{display:flex; align-items:center; gap:10px;}
+    .val input{flex:0 0 110px; font-size:16px; padding:10px 8px;}  /* 16px 避免 iOS 聚焦时自动放大 */
+    .val .tag{margin-top:0; min-height:0; text-align:left;}
+    .actions{gap:8px;}
+    .btn{flex:1 1 100%; text-align:center; padding:14px 16px; min-height:48px;}
+    .scroll-hint{display:block;}
+    th,td{padding:9px 4px; font-size:12.5px;}
+    thead th{font-size:12.5px;}
+    tbody td:first-child,thead th.piece-col{padding-left:10px;}
+    .bar-row{grid-template-columns:62px 1fr; column-gap:10px; row-gap:1px; padding:7px 0;}
+    .bar-row .num{grid-column:2/-1; text-align:left; padding-top:2px;}
+    .recipes{grid-template-columns:1fr;}
+  }
+  .scroll-hint{display:none; font-family:var(--mono); font-size:10.5px; color:var(--muted);
+    padding:0 14px 8px; letter-spacing:.03em;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Armor Stat Solver</p>
+    <h1>护甲属性分配器<span class="en">DESTINY 2 · 五件护甲点数最优分配</span></h1>
+    <p class="lede">设定每条属性的目标:<b>锁定</b>某个精确值、要求<b>最低</b>达标、<b>最大化</b>或<b>最小化</b>。
+    求解器在「每件 100 点、全身共 500 点、单属性总和 ≤ 200」的规则下,算出五件护甲该怎么分配。
+    总点数恒定,所以「武器最大化」等价于「其余可调点压到最低」。</p>
+  </header>
+
+  <div class="panel">
+    <div class="panel-h"><h2>属性目标</h2><span class="hint">底材 30·25·20·5·5·5 → 调校 +10 → 主属性 +5/−5</span></div>
+    <div class="controls" id="controls"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" id="solveBtn">求解最优分配</button>
+    <button class="btn btn-ghost" id="presetBtn">载入示例(手雷100·职业100·近战60·武器拉满)</button>
+    <button class="btn btn-ghost" id="resetBtn">清空</button>
+  </div>
+
+  <div id="results"><div class="empty">设定目标后点「求解最优分配」。默认已载入你的示例场景。</div></div>
+
+  <div class="foot">
+    规则:每件护甲 6 属性,其中三项为 30/25/20、其余三项为 5,可对任一属性 +10(调校);可选一个主属性 +5、同时从另一非主属性 −5(结果不低于 0)。<br>
+    五件同一属性之和限制在 0–200。求解采用「分阶段退火 + 精确双件交换(meet-in-the-middle)」,对结构化目标基本可达全局最优。
+  </div>
+</div>
+
+<script>
+const STATS=[
+  {key:'health', zh:'生命值', en:'HEALTH',  color:'var(--c-health)'},
+  {key:'grenade',zh:'手雷',  en:'GRENADE', color:'var(--c-grenade)'},
+  {key:'melee',  zh:'近战',  en:'MELEE',   color:'var(--c-melee)'},
+  {key:'super',  zh:'超能',  en:'SUPER',   color:'var(--c-super)'},
+  {key:'weapons',zh:'武器',  en:'WEAPONS', color:'var(--c-weapons)'},
+  {key:'class',  zh:'职业',  en:'CLASS',   color:'var(--c-class)'},
+];
+const MODES=[
+  {m:'fixed',label:'锁定',cls:'m-fixed',needVal:true},
+  {m:'min',  label:'最低≥',cls:'m-min',needVal:true},
+  {m:'max',  label:'最大化',cls:'m-max',needVal:false},
+  {m:'lo',   label:'最小化',cls:'m-lo',needVal:false},
+  {m:'free', label:'自由',cls:'m-free',needVal:false},
+];
+
+// ---------- state ----------
+let spec=STATS.map(()=>({mode:'free',target:0}));
+
+// ---------- candidate pool ----------
+function genPool(){
+  const pool=[], seen=new Set();
+  const add=(v,r)=>{const k=v.join(',');if(seen.has(k))return;seen.add(k);pool.push({v:v.slice(),recipe:r});};
+  for(let a=0;a<6;a++)for(let b=0;b<6;b++)for(let c=0;c<6;c++){
+    if(a===b||a===c||b===c)continue;
+    const base=[5,5,5,5,5,5]; base[a]=30; base[b]=25; base[c]=20;
+    for(let t=0;t<6;t++){
+      const v1=base.slice(); v1[t]+=10;
+      add(v1,{b30:a,b25:b,b20:c,tune:t,add:-1,red:-1});
+      for(let ad=0;ad<6;ad++)for(let rd=0;rd<6;rd++){
+        if(ad===rd)continue; if(v1[rd]-5<0)continue;
+        const v2=v1.slice(); v2[ad]+=5; v2[rd]-=5;
+        add(v2,{b30:a,b25:b,b20:c,tune:t,add:ad,red:rd});
+      }
+    }
+  }
+  return pool;
+}
+const POOL=genPool();
+const colsums=st=>{const s=[0,0,0,0,0,0];for(const i of st){const v=POOL[i].v;for(let k=0;k<6;k++)s[k]+=v[k];}return s;};
+
+function makeCost(sp){
+  return s=>{let viol=0,obj=0;
+    for(let k=0;k<6;k++){
+      if(s[k]>200)viol+=(s[k]-200);
+      const m=sp[k];
+      if(m.mode==='fixed')viol+=Math.abs(s[k]-m.target);
+      else if(m.mode==='min')viol+=Math.max(0,m.target-s[k]);
+      else if(m.mode==='max')obj-=10*s[k]+(k+1)*s[k]*0.001;
+      else if(m.mode==='lo')obj+=10*s[k]+(k+1)*s[k]*0.001;
+    }
+    return 1e5*viol+obj;
+  };
+}
+function objContribFn(sp){
+  return v=>{let o=0;for(let k=0;k<6;k++){const m=sp[k];
+    if(m.mode==='max')o-=10*v[k]+(k+1)*v[k]*0.001;
+    else if(m.mode==='lo')o+=10*v[k]+(k+1)*v[k]*0.001;}
+    return o;};
+}
+function buildBestMap(fixedStats,objContrib){
+  const map=new Map();
+  for(let i=0;i<POOL.length;i++){const v=POOL[i].v; let key='';
+    for(const fk of fixedStats)key+=v[fk.idx]+',';
+    const oc=objContrib(v); const cur=map.get(key);
+    if(cur===undefined||oc<cur.oc)map.set(key,{i,oc});}
+  const m2=new Map(); for(const[k,val]of map)m2.set(k,val.i); return m2;
+}
+function best2swap(st,s,cost,fixedStats,BESTMAP){
+  const M=POOL.length; let bestGain=1e-9,plan=null;
+  for(let p1=0;p1<5;p1++)for(let p2=p1+1;p2<5;p2++){
+    const baseCost=cost(s);
+    const R=s.slice(); for(let k=0;k<6;k++)R[k]-=POOL[st[p1]].v[k]+POOL[st[p2]].v[k];
+    const need=fixedStats.map(fk=>fk.target-R[fk.idx]);
+    for(let xi=0;xi<M;xi++){
+      const xv=POOL[xi].v; let key='',ok=true;
+      for(let f=0;f<fixedStats.length;f++){const req=need[f]-xv[fixedStats[f].idx]; if(req<0){ok=false;break;} key+=req+',';}
+      if(!ok)continue;
+      const yi=BESTMAP.get(key); if(yi===undefined)continue;
+      const yv=POOL[yi].v; const ns=R.slice(); for(let k=0;k<6;k++)ns[k]+=xv[k]+yv[k];
+      const gain=baseCost-cost(ns);
+      if(gain>bestGain+1e-9){bestGain=gain;plan={p1,p2,xi,yi};}
+    }
+  }
+  return plan;
+}
+function solve(sp){
+  const M=POOL.length, cost=makeCost(sp), objContrib=objContribFn(sp);
+  const fixedStats=[]; for(let k=0;k<6;k++)if(sp[k].mode==='fixed')fixedStats.push({idx:k,target:sp[k].target});
+  const maxStats=[]; for(let k=0;k<6;k++)if(sp[k].mode==='max')maxStats.push(k);
+  const BESTMAP=fixedStats.length?buildBestMap(fixedStats,objContrib):null;
+  const restarts=8, iters=18000;
+  let best=null,bestCost=Infinity;
+  function polish(st,s){let imp=true;
+    while(imp){imp=false;
+      for(let pos=0;pos<5;pos++){let bi=-1,bc=cost(s);
+        for(let nv=0;nv<M;nv++){if(nv===st[pos])continue;
+          const ns=s.slice();for(let k=0;k<6;k++)ns[k]+=POOL[nv].v[k]-POOL[st[pos]].v[k];
+          const nc=cost(ns);if(nc<bc-1e-9){bc=nc;bi=nv;}}
+        if(bi>=0){for(let k=0;k<6;k++)s[k]+=POOL[bi].v[k]-POOL[st[pos]].v[k];st[pos]=bi;imp=true;}}
+      if(fixedStats.length){const plan=best2swap(st,s,cost,fixedStats,BESTMAP);
+        if(plan){const{p1,p2,xi,yi}=plan;
+          for(let k=0;k<6;k++)s[k]+=POOL[xi].v[k]-POOL[st[p1]].v[k]+POOL[yi].v[k]-POOL[st[p2]].v[k];
+          st[p1]=xi;st[p2]=yi;imp=true;}}
+    } return s;}
+  for(let r=0;r<restarts;r++){
+    let st=[];
+    for(let i=0;i<5;i++){
+      if(maxStats.length&&Math.random()<0.5){
+        const want=maxStats[(Math.random()*maxStats.length)|0];
+        let bi=(Math.random()*M)|0,bv=POOL[bi].v[want];
+        for(let t=0;t<25;t++){const ci=(Math.random()*M)|0;if(POOL[ci].v[want]>bv){bv=POOL[ci].v[want];bi=ci;}}
+        st.push(bi);
+      } else st.push((Math.random()*M)|0);
+    }
+    let s=colsums(st),cur=cost(s),T=120;
+    for(let it=0;it<iters;it++){T*=0.9997;
+      const pos=(Math.random()*5)|0,nv=(Math.random()*M)|0,old=st[pos]; if(nv===old)continue;
+      const ns=s.slice();for(let k=0;k<6;k++)ns[k]+=POOL[nv].v[k]-POOL[old].v[k];
+      const nc=cost(ns);
+      if(nc<=cur||Math.random()<Math.exp((cur-nc)/Math.max(.001,T))){st[pos]=nv;s=ns;cur=nc;}}
+    s=polish(st,s);
+    const fc=cost(s); if(fc<bestCost){bestCost=fc;best=st.slice();}
+  }
+  const sums=colsums(best);
+  let viol=0; for(let k=0;k<6;k++){
+    if(sums[k]>200)viol+=sums[k]-200;
+    if(sp[k].mode==='fixed')viol+=Math.abs(sums[k]-sp[k].target);
+    else if(sp[k].mode==='min')viol+=Math.max(0,sp[k].target-sums[k]);
+  }
+  return {state:best,sums,feasible:viol===0};
+}
+
+// ---------- UI build ----------
+const controlsEl=document.getElementById('controls');
+STATS.forEach((s,idx)=>{
+  const row=document.createElement('div'); row.className='row';
+  row.innerHTML=`
+    <div class="stat"><span class="chip" style="background:${s.color};color:${s.color}"></span>
+      <span>${s.zh}<span class="sub"> ${s.en}</span></span></div>
+    <div class="seg" data-idx="${idx}">
+      ${MODES.map(m=>`<button class="${m.cls}" data-mode="${m.m}" aria-pressed="false">${m.label}</button>`).join('')}
+    </div>
+    <div class="val"><input type="number" min="0" max="200" step="5" data-idx="${idx}" disabled placeholder="—">
+      <span class="tag" data-idx="${idx}"></span></div>`;
+  controlsEl.appendChild(row);
+});
+
+function renderControls(){
+  document.querySelectorAll('.seg').forEach(seg=>{
+    const idx=+seg.dataset.idx;
+    seg.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.mode===spec[idx].mode));
+  });
+  document.querySelectorAll('.val input').forEach(inp=>{
+    const idx=+inp.dataset.idx, m=spec[idx].mode, needVal=(m==='fixed'||m==='min');
+    inp.disabled=!needVal;
+    inp.value=needVal?spec[idx].target:'';
+    const tag=document.querySelector(`.tag[data-idx="${idx}"]`);
+    tag.textContent = m==='fixed'?'精确值':(m==='min'?'下限':'');
+  });
+}
+controlsEl.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-mode]'); if(!b)return;
+  const idx=+b.closest('.seg').dataset.idx;
+  spec[idx].mode=b.dataset.mode;
+  if((b.dataset.mode==='fixed'||b.dataset.mode==='min')&&!spec[idx].target)spec[idx].target=100;
+  renderControls();
+});
+controlsEl.addEventListener('input',e=>{
+  const inp=e.target.closest('input[data-idx]'); if(!inp)return;
+  let v=Math.max(0,Math.min(200,Math.round((+inp.value||0)/5)*5));
+  spec[+inp.dataset.idx].target=v;
+});
+
+// ---------- render results ----------
+function modeName(m){return ({fixed:'锁定',min:'最低',max:'最大化',lo:'最小化',free:'自由'})[m];}
+function recipeText(r){
+  const nm=i=>i<0?'—':STATS[i].zh;
+  const baseLine=`30→<b>${STATS[r.b30].zh}</b> · 25→<b>${STATS[r.b25].zh}</b> · 20→<b>${STATS[r.b20].zh}</b> · 其余=5`;
+  const tuneLine=`调校 +10 → <span class="pill">${nm(r.tune)}</span>`;
+  const archLine=r.add<0
+    ? `主属性:<span class="pill">不使用</span>`
+    : `主属性 +5 → <span class="pill">${nm(r.add)}</span> · 同时 −5 → <span class="pill">${nm(r.red)}</span>`;
+  return {baseLine,tuneLine,archLine};
+}
+
+function render(res){
+  const {state,sums,feasible}=res;
+  const total=sums.reduce((a,b)=>a+b,0);
+  const wrap=document.getElementById('results');
+
+  // status
+  let unmet=[];
+  STATS.forEach((s,k)=>{
+    if(spec[k].mode==='fixed'&&sums[k]!==spec[k].target)unmet.push(`${s.zh} 需 ${spec[k].target}、实得 ${sums[k]}`);
+    if(spec[k].mode==='min'&&sums[k]<spec[k].target)unmet.push(`${s.zh} 需 ≥${spec[k].target}、实得 ${sums[k]}`);
+  });
+  const statusHtml = feasible
+    ? `<div class="status ok">✓ 所有硬性目标均满足 · 全身总点数 <b>${total}/500</b></div>`
+    : `<div class="status warn">⚠ 目标无法同时满足,已给出最接近方案 · 未达:${unmet.join('；')} · 总点数 <b>${total}/500</b></div>`;
+
+  // table
+  let head=`<tr><th class="piece-col">护甲</th>${STATS.map(s=>`<th style="color:${s.color}">${s.zh}</th>`).join('')}</tr>`;
+  let body=state.map((idx,i)=>{
+    const v=POOL[idx].v;
+    const tds=v.map((x,k)=>`<td class="${spec[k].mode==='max'?'col-max ':''}${x===0?'zero':''}">${x}</td>`).join('');
+    return `<tr><td>护甲 ${i+1}</td>${tds}</tr>`;
+  }).join('');
+  const footTds=sums.map((x,k)=>{
+    let cls=spec[k].mode==='max'?'col-max ':'';
+    if(spec[k].mode==='fixed')cls+= (x===spec[k].target?'target-hit':'unmet');
+    else if(spec[k].mode==='min')cls+= (x>=spec[k].target?'target-hit':'unmet');
+    return `<td class="${cls}">${x}</td>`;
+  }).join('');
+  const foot=`<tr><td>合计</td>${footTds}</tr>`;
+  const tableHtml=`<div class="panel"><div class="panel-h"><h2>分配结果</h2>
+    <span class="hint">列 = 属性 · 行 = 护甲(部位可任意对调)</span></div>
+    <span class="scroll-hint">← 表格可左右滑动 →</span>
+    <div style="padding:6px 10px 14px;overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+      <thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div></div>`;
+
+  // bars
+  const barRows=STATS.map((s,k)=>{
+    const pct=Math.min(100,sums[k]/200*100);
+    const m=spec[k];
+    let marker='';
+    if(m.mode==='fixed'||m.mode==='min'){const mp=Math.min(100,m.target/200*100); marker=`<span class="marker" style="left:${mp}%"></span>`;}
+    return `<div class="bar-row">
+      <span class="nm" style="color:${s.color}">${s.zh}</span>
+      <div class="track"><div class="fill" style="width:${pct}%;background:${s.color};box-shadow:0 0 12px -3px ${s.color}"></div>${marker}</div>
+      <span class="num"><b>${sums[k]}</b> <span style="opacity:.5">/200 · ${modeName(m.mode)}</span></span>
+    </div>`;
+  }).join('');
+  const barsHtml=`<div class="panel" style="margin-top:14px"><div class="panel-h"><h2>属性总览</h2>
+    <span class="hint">竖线 = 设定目标 · 满格 = 上限 200</span></div><div class="bars">${barRows}</div></div>`;
+
+  // recipe cards
+  const cards=state.map((idx,i)=>{
+    const {baseLine,tuneLine,archLine}=recipeText(POOL[idx].recipe);
+    const v=POOL[idx].v;
+    const finals=STATS.map((s,k)=>`<span class="pill" style="border-color:${v[k]?s.color:'var(--line)'}">${s.zh} ${v[k]}</span>`).join(' ');
+    return `<div class="card"><h3>护甲 ${i+1}</h3>
+      <div class="line"><span class="k">底材</span> ${baseLine}</div>
+      <div class="line"><span class="k">调校</span> ${tuneLine}</div>
+      <div class="line"><span class="k">主属性</span> ${archLine}</div>
+      <div class="line" style="margin-top:9px">${finals}</div></div>`;
+  }).join('');
+  const recipesHtml=`<div class="panel" style="margin-top:14px"><div class="panel-h"><h2>每件调法</h2>
+    <span class="hint">底材 → +10 → 主属性 +5/−5</span></div>
+    <div style="padding:14px 16px 18px"><div class="recipes">${cards}</div></div></div>`;
+
+  wrap.innerHTML=statusHtml+tableHtml+barsHtml+recipesHtml;
+}
+
+// ---------- actions ----------
+const solveBtn=document.getElementById('solveBtn');
+solveBtn.addEventListener('click',()=>{
+  // guard: need at least one objective or constraint
+  solveBtn.disabled=true; solveBtn.textContent='求解中…';
+  setTimeout(()=>{
+    const res=solve(spec);
+    render(res);
+    solveBtn.disabled=false; solveBtn.textContent='求解最优分配';
+    document.getElementById('results').scrollIntoView({behavior:'smooth',block:'nearest'});
+  },30);
+});
+document.getElementById('presetBtn').addEventListener('click',()=>{
+  // health lo, grenade fixed100, melee fixed60, super lo, weapons max, class fixed100
+  spec=[
+    {mode:'lo',target:0},{mode:'fixed',target:100},{mode:'fixed',target:60},
+    {mode:'lo',target:0},{mode:'max',target:0},{mode:'fixed',target:100},
+  ];
+  renderControls();
+  solveBtn.click();
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  spec=STATS.map(()=>({mode:'free',target:0}));
+  renderControls();
+  document.getElementById('results').innerHTML='<div class="empty">设定目标后点「求解最优分配」。</div>';
+});
+
+// ---------- init: load the user's preset ----------
+spec=[
+  {mode:'lo',target:0},{mode:'fixed',target:100},{mode:'fixed',target:60},
+  {mode:'lo',target:0},{mode:'max',target:0},{mode:'fixed',target:100},
+];
+renderControls();
+solveBtn.click();
+</script>
+</body>
+</html>
